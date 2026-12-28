@@ -4,23 +4,23 @@ import matplotlib.pyplot as plt
 
 def save_fig(filename, output_dir, dpi=150, fig=None):
     """
-    Save a Matplotlib figure to the specified output directory.
+        Save a Matplotlib figure to the specified output directory.
 
-    Parameters
-    ----------
-    filename : str
-        Output filename, including its extension.
-    output_dir : str or Path
-        Directory where the figure will be saved.
-    dpi : int, default=150
-        Figure resolution.
-    fig : matplotlib.figure.Figure, optional
-        Figure to save. Defaults to the current figure.
+        Parameters
+        ----------
+        filename : str
+            Output filename, including its extension.
+        output_dir : str or Path
+            Directory where the figure will be saved.
+        dpi : int, default=150
+            Figure resolution.
+        fig : matplotlib.figure.Figure, optional
+            Figure to save. Defaults to the current figure.
 
-    Returns
-    -------
-    Path
-        Path to the saved figure.
+        Returns
+        -------
+        Path
+            Path to the saved figure.
     """
 
     # Create the output directory if it does not exist

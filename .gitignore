@@ -223,8 +223,7 @@ __marimo__/
 .streamlit/secrets.toml
 
 #Data
-data/raw/
-data/processed/
+data
 
 #repomix
 repomix.xml
