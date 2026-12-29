@@ -144,32 +144,57 @@ La catégorie `metal_nut` est retenue pour construire et valider le premier pipe
 
 ## 6. Stratégie de préparation des données
 
-### 6.1. Train / Validation / Test
+### 6.1. Séparation des sources et effectifs attendus
 
-La validation sera constituée de **10 % du Train officiel de chaque catégorie**. Les 90 % restants seront utilisés pour l'apprentissage.
-Pour `metal_nut`, la répartition est la suivante :
+Le notebook prépare **2 000 images normales par catégorie**, dont **1 800 pour l’entraînement et 200 pour la validation**. Les originaux redimensionnés sont inclus dans ces effectifs. Les données brutes restent intactes.
 
-| Ensemble final | Images normales | Images anormales | Total |
+La séparation précède l’augmentation. Dans chaque catégorie, le notebook trie les chemins de `train/good/` et utilise la méthode `sample` de `random.Random` pour tirer sans remise 10 % des originaux destinés à la validation. Le nombre retenu est arrondi à l’entier le plus proche, avec les demi-unités arrondies vers le haut. La graine `42` est associée au nom de la catégorie pour reproduire le tirage du notebook initial. Chaque variante reste dans le même ensemble que son original.
+
+| Ensemble | Sources normales | Variantes à créer | Images normales attendues |
 |---|---:|---:|---:|
-| Train | 198 | 0 | 198 |
-| Validation | 22 | 0 | 22 |
-| Test | 22 | 93 | 115 |
-| **Total** | **242** | **93** | **335** |
+| Entraînement | 3 266 | 23 734 | 27 000 |
+| Validation | 363 | 2 637 | 3 000 |
+| **Total des 15 catégories** | **3 629** | **26 371** | **30 000** |
 
+Le Test officiel conserve ses 467 images normales et ses 1 258 images défectueuses. Il ne contribue ni au tirage ni à l’augmentation. Après traitement, le jeu complet doit contenir **31 725 images d’observation** et **1 258 masques**. Les effectifs des sections 2 à 5 décrivent toujours les fichiers bruts.
 
-### 6.2. Preprocessing retenu
+#### Exemple de la catégorie `metal_nut`
 
-| Composant | Décision |
+| Ensemble | Images sources | Variantes à créer | Images finales |
+|---|---:|---:|---:|
+| Entraînement | 198 | 1 602 | 1 800 |
+| Validation | 22 | 178 | 200 |
+| Test normal | 22 | 0 | 22 |
+| Test défectueux | 93 | 0 | 93 |
+
+Les 200 images de validation de cette catégorie proviennent de **22 prises de vue originales**. Pour mesurer les fausses alertes sur les prises de vue réelles, on peut sélectionner les 22 fichiers sans suffixe d’augmentation. Les 178 variantes servent alors à examiner la sensibilité du modèle à l’éclairage. Les compter comme des observations indépendantes surestimerait la diversité de la validation.
+
+### 6.2. Résolution et transformations
+
+| Côté de l’image brute | Résolution de sortie | Catégories |
+|---|---|---|
+| Moins de 900 pixels | 512 × 512 | `metal_nut`, `pill`, `tile` |
+| 900 pixels ou plus | 1 024 × 1 024 | Les 12 autres catégories, dont `bottle` (900 × 900) |
+
+Le modèle reçoit des images entières. Le redimensionnement utilise le filtre Lanczos et conserve le mode d’origine, en niveaux de gris ou en RVB. Agrandir une image de 900 à 1 024 pixels ne crée aucun détail d’acquisition supplémentaire. La standardisation prévue pour le modèle reste une opération de chargement, distincte de l’export des PNG.
+
+Pour chaque ensemble, le notebook répartit les variantes entre les sources avec un écart maximal d’une variante par source. Chaque transformation repart de l’original redimensionné. Les réglages initiaux font varier le contraste de ±5 % autour du niveau 127,5 et la luminosité de ±8 niveaux sur 255. Ces deux paramètres sont modifiables dans la cellule de configuration. L’absence de retournement évite notamment de simuler le défaut `flip` de la catégorie `metal_nut`.
+
+Les images du Test conservent leurs noms et leurs types de défauts. Chaque masque suit la résolution de l’image correspondante, avec interpolation au plus proche voisin et valeurs binaires 0 et 255. Le traitement signale les masques manquants, orphelins, mal alignés ou vides après redimensionnement.
+
+### 6.3. Organisation des fichiers
+
+Le notebook lit `data/raw/mvtec_anomaly_detection/` et écrit dans `data/processed/mvtec_anomaly_detection/`. Le dossier de chaque catégorie contient les sous-dossiers suivants.
+
+| Chemin dans une catégorie | Contenu |
 |---|---|
-| Redimensionnement | Aucun ; résolution native |
-| Mode des images | Mode d'origine, sans conversion RGB/grayscale systématique |
-| Normalisation | Standardisation : moyenne 0, écart-type 1 |
-| Entrée du modèle | Image entière (Full Image) |
-| Cropping / patches | Aucun |
-| Data augmentation | Aucune |
-| Masques | Conservation des dimensions et valeurs binaires ; utilisés pour l'évaluation |
-| Données brutes | Inchangées |
+| `train/good/` | 1 800 images conformes |
+| `validation/good/` | 200 images conformes |
+| `test/good/` | Images conformes du Test |
+| `test/<défaut>/` | Images défectueuses du Test |
+| `ground_truth/<défaut>/` | Masques associés aux défauts |
 
+Le répertoire indique directement l’ensemble d’appartenance. Le fichier `007__aug_001.png` est la première variante de `007.png` dans la même catégorie. Ce nom permet de retrouver la source et de contrôler le découpage sans produire de fichier CSV.
 
 ## 7. Stratégie de modélisation
 
@@ -183,6 +208,21 @@ AnoGAN (Anomaly Detection with Generative Adversarial Networks) constituera le p
 
 Le Variational Autoencoder (VAE) constituera le deuxième modèle expérimenté. L'encodeur apprendra une représentation probabiliste des images normales, tandis que le décodeur reconstruira les entrées à partir de l'espace latent. L'entraînement reposera sur une fonction de perte combinant un terme de reconstruction et une régularisation KL. La définition exacte du score d'anomalie sera arrêtée lors du développement du modèle.
 
+## 8. Exécution et reprise du prétraitement
+
+### 8.1. Choisir les catégories
+
+La dernière cellule de `03_preprocessing.ipynb` appelle `preprocess_dataset(["metal_nut"])`. L’exécution complète du notebook commence donc par les écrous seuls. Les cellules précédentes définissent les paramètres et les fonctions.
+
+| Appel | Effet |
+|---|---|
+| `preprocess_dataset(["metal_nut"])` | Prépare ou vérifie uniquement les écrous |
+| `preprocess_dataset(["metal_nut", "bottle"])` | Limite le traitement aux deux catégories indiquées |
+| `preprocess_dataset()` | Parcourt toutes les catégories et génère celles qui manquent |
+| `preprocess_dataset(["metal_nut"], force=True)` | Régénère les écrous en conservant les autres catégories |
+| `preprocess_dataset(force=True)` | Régénère toutes les catégories |
+
+
 
 
 ## 9. Récapitulatif des décisions
@@ -190,22 +230,21 @@ Le Variational Autoencoder (VAE) constituera le deuxième modèle expérimenté.
 | Élément | Décision retenue |
 |---|---|
 | Première catégorie | `metal_nut` |
-| Apprentissage | Détection d'anomalies à partir d'images normales |
-| Validation | 10 % du Train officiel, pour chaque catégorie |
-| Test | Test officiel inchangé |
-| Résolution | Native, aucun redimensionnement |
+| Apprentissage | 1 800 images conformes par catégorie |
+| Validation | 200 images conformes par catégorie, issues de sources réservées avant augmentation |
+| Test | Composition officielle conservée, sans augmentation |
+| Résolution | 512 × 512 en dessous de 900 pixels de côté, 1 024 × 1 024 à partir de 900 |
 | Mode colorimétrique | Mode natif |
-| Normalisation | Centrée en 0, écart-type 1 |
-| Unité d'entrée | Image entière |
-| Data augmentation | Aucune |
+| Normalisation | Standardisation prévue au chargement pour le modèle |
+| Unité d’entrée | Image entière |
+| Augmentation | Variations modérées de luminosité et de contraste |
+| Traçabilité | Dossiers distincts et identifiant de la source dans le nom des variantes |
 | Premier modèle | AnoGAN |
 | Second modèle | VAE |
 
-
 ## Sources internes et traçabilité
 
-- `notebooks/01_dataset_overview.ipynb` — sorties enregistrées : catégories, types de défauts, effectifs et répartitions.
-- `notebooks/02_data_quality.ipynb` — sorties enregistrées : intégrité des fichiers, doublons, dimensions, canaux et masques.
-- Figures exportées dans `output/01_dataset_overview/` et `output/02_data_quality/` ; les liens relatifs de ce document supposent son emplacement dans `docs/`.
-
-
+- `notebooks/EDA/01_dataset_overview.ipynb` fournit les catégories, types de défauts, effectifs et répartitions.
+- `notebooks/EDA/02_data_quality.ipynb` documente l’intégrité des fichiers, les doublons, les dimensions, les canaux et les masques.
+- `03_preprocessing.ipynb` définit le tirage, les transformations, l’export et les contrôles du jeu préparé.
+- Les figures de l’EDA sont enregistrées dans `output/01_dataset_overview/` et `output/02_data_quality/`. Les liens relatifs supposent que ce rapport se trouve dans `reports/`.
